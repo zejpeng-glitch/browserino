@@ -522,6 +522,21 @@ function init(opts) {
   const byId = id => allItems().find(x => x.id === id);
   ipcMain.handle("vid:list", () => list(activeId));
   ipcMain.handle("vid:active", (_e, id) => { activeId = id == null ? null : id; clearTimeout(notifyT); notifyT = null; sendList(true); });
+  // 🧹 svuota l'elenco della scheda attiva. Le voci tolte restano nascoste fino al cambio pagina, così la pagina
+  // che richiede ancora lo stesso link non le rimette subito; la cattura MSE della pagina resta.
+  ipcMain.handle("vid:clear", () => {
+    const st = activeId == null ? null : states.get(activeId);
+    if (!st) return 0;
+    let n = 0;
+    for (const [k, it] of [...st.items]) {
+      if (it.kind === "mse") continue;
+      clearTimeout(it.timer);
+      for (let i = probeQ.length - 1; i >= 0; i--) if (probeQ[i].it === it) { it.queued = false; probeQ.splice(i, 1); }
+      st.items.delete(k); st.hidden.add(k); n++;
+    }
+    clearTimeout(notifyT); notifyT = null; sendList(true);
+    return n;
+  });
   ipcMain.handle("vid:play", (_e, id) => {
     const it = byId(id);
     if (it) openPlayer(Object.assign({}, it, { title: niceTitle({ title: pageTitle(it.wcId), url: it.url }) }));

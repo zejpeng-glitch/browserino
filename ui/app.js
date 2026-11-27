@@ -457,6 +457,9 @@ window.bn.onVideos(function (l) {
 });
 $("vid").onclick = function () { var open = !$("vpanel").classList.contains("hide"); PANELS.forEach(function (p) { $(p).classList.add("hide"); }); $("vpanel").classList.toggle("hide", open); renderVideos(); };
 $("vclose").onclick = function () { $("vpanel").classList.add("hide"); };
+$("vclear").onclick = function () {
+  window.bn.vidClear().then(function (n) { toast(n ? "Elenco svuotato (" + n + ")" : "L'elenco è già vuoto"); });
+};
 $("vscan").onclick = function () {
   if (cur.home || !cur.ready) return;
   try { view.executeJavaScript("window.__bnScan&&window.__bnScan()"); } catch (e) {}

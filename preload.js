@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("bn", {
   vidPlay: id => ipcRenderer.invoke("vid:play", id),
   vidDownload: (id, mode) => ipcRenderer.invoke("vid:dl", id, mode || "video"),
   vidCapture: id => ipcRenderer.invoke("vid:capture", id),
+  vidClear: () => ipcRenderer.invoke("vid:clear"),
   vidCtl: (id, action) => ipcRenderer.invoke("vid:ctl", id, action),
   onDl: cb => ipcRenderer.on("vid:dl", (_e, d) => cb(d)),
   // debug video
