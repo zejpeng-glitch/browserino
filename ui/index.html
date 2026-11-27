@@ -23,6 +23,15 @@ button:hover{background:#2d3650}button:disabled{opacity:.35}button.on{background
 .fchip{display:flex;align-items:center;gap:6px;max-width:170px;height:26px;padding:0 9px;border-radius:7px;color:var(--tx);font-size:13px;cursor:pointer;flex:0 0 auto}
 .fchip:hover{background:#2d3650}.fchip span{overflow:hidden;text-overflow:ellipsis}.fchip img{width:14px;height:14px;border-radius:3px}
 #tw.on{background:#6441a5}
+#ytpanel{position:absolute;right:10px;top:84px;width:min(440px,94vw);max-height:78vh;overflow:auto;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:12px;z-index:30;box-shadow:0 12px 34px #000a}
+#yth{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.ysec{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px;margin:12px 0 4px}
+.yrow{display:flex;gap:9px;align-items:flex-start;padding:5px 2px;font-size:13px;cursor:pointer}.yrow.main{font-weight:600}.yrow input{margin-top:2px}
+.yhint{color:var(--mut);font-size:12px;line-height:1.4;margin:2px 2px 8px}
+.ych{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:#0b0e14;margin-bottom:5px;font-size:13px}.ych span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ych small{color:var(--mut)}
+.ych i{cursor:pointer;color:var(--mut);font-style:normal}.ych i:hover{color:var(--ac)}.yempty{color:var(--mut);font-size:12px;padding:4px 2px 8px}
+.yadd{display:flex;gap:6px;margin-top:8px}.yadd input{flex:1;height:34px;border-radius:8px;border:1px solid var(--line);background:#0b0e14;color:var(--tx);padding:0 10px;font:inherit}.yadd button{padding:0 12px}
+#ytbtn.on{background:#6a2a2a}
 .fempty{color:var(--mut);font-size:12px}
 #cmenu{position:fixed;z-index:60;min-width:190px;background:#1b2232;border:1px solid var(--line);border-radius:9px;padding:4px;box-shadow:0 10px 30px #000b}
 #cmenu div{padding:7px 12px;border-radius:6px;cursor:pointer;font-size:13px}#cmenu div:hover{background:#2d3650}
@@ -40,7 +49,20 @@ webview.bg{visibility:hidden;pointer-events:none}
 .tile.busy::after{content:"Carico l'anteprima…";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#000a;color:#fff;font-size:13px}
 .tile.drag,.fchip.drag{opacity:.4}.tile.over{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac) inset}.fchip.over{box-shadow:-2px 0 0 var(--ac)}
 #vid.on{background:#2f7d4f}
-#demo{min-width:78px;font-size:13px;background:#8a5a00}#demo:hover{background:#a56d00}
+#dl{min-width:48px}#dl.on{background:#2b5fb4}#hist{min-width:36px}
+.ppanel{position:absolute;right:10px;top:84px;width:min(480px,94vw);max-height:78vh;overflow:auto;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:12px;z-index:30;box-shadow:0 12px 34px #000a}
+body.player .ppanel{display:none}
+.phead{display:flex;align-items:center;gap:6px;margin-bottom:8px}.phead b{flex:1;font-size:15px}.phead button{min-width:32px;height:28px;font-size:13px}
+#hsearch{width:100%;height:34px;border-radius:8px;border:1px solid var(--line);background:#0b0e14;color:var(--tx);padding:0 10px;font:inherit;margin-bottom:4px}
+.hday{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px;margin:12px 2px 4px}
+.hrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer}.hrow:hover{background:#232a3a}
+.hrow .hi{flex:1;min-width:0}.hrow .ht{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}.hrow .hu{color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hrow .hh{color:var(--mut);font-size:11px;flex:0 0 auto}.hrow i{font-style:normal;color:var(--mut);visibility:hidden;padding:0 4px}.hrow:hover i{visibility:visible}.hrow i:hover{color:var(--ac)}
+#hfoot{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}#hfoot button{height:28px;font-size:12px;padding:0 10px}
+#hfoot button.sure{background:var(--ac)}
+.dpath{color:var(--mut);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drow.gone .dname{text-decoration:line-through;opacity:.6}
+#demo{min-width:78px;font-size:13px;background:#8a5a00;color:#fff}#demo:hover{background:#946200}
 #vdemo{color:#f0b34a;font-size:12px;padding:4px 2px;line-height:1.35}
 #rec{min-width:78px;font-size:13px}#rec.rec{background:var(--ac);animation:bl 1.2s infinite}@keyframes bl{50%{opacity:.6}}
 #vpanel{position:absolute;right:10px;top:8px;width:min(560px,94vw);max-height:72vh;overflow:auto;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:10px;z-index:20;box-shadow:0 12px 34px #000a}
@@ -76,9 +98,37 @@ webview.bg{visibility:hidden;pointer-events:none}
     <button id="rec" title="Registra tutto l'audio che esce dalle casse (Ctrl+Maiusc+R). Premi di nuovo per fermare e salvare in Download">⏺ REC</button>
     <button id="demo" class="hide" title="Versione demo: i download salvano solo una parte del video e REC dura 2 minuti. Clic per sbloccare la versione completa">🔓 DEMO</button>
     <button id="pip" title="Picture in picture: il video resta in una finestrina sopra le altre (Ctrl+Maiusc+P). Clic destro: PiP automatico per questo sito">🗗 PiP</button>
+    <button id="hist" title="Cronologia (Ctrl+H, su Mac Cmd+Y)">🕘</button>
+    <button id="dl" title="Download: file e video, con il progresso (Ctrl+Maiusc+J)">⬇</button>
     <button id="vid" title="Video trovati nella pagina: player pulito e download">🎬 0</button>
+    <button id="ytbtn" title="Filtro YouTube: nascondi la spazzatura e scegli i canali che vuoi vedere">🧹 YT</button>
     <button id="tw" title="Blocca le pubblicità su Twitch (vale dalla prossima pagina che apri)">📺 Twitch</button>
     <button id="shield" title="Pubblicità e popup bloccati">🛡 0</button>
+  </div>
+  <div id="ytpanel" class="hide">
+    <div id="yth"><b>🧹 Filtro YouTube</b><button id="ytx">✕</button></div>
+    <label class="yrow main"><input type="checkbox" id="yt_on"> Filtro attivo</label>
+    <div class="ysec">Pulizia della pagina</div>
+    <div id="ytopts"></div>
+    <div class="ysec">Solo i canali che scelgo</div>
+    <label class="yrow main"><input type="checkbox" id="yt_only"> Mostra solo i video dei canali nella lista</label>
+    <div class="yhint">Nelle home, ricerche e consigliati sparisce tutto il resto. I video che apri tu direttamente si vedono sempre, e dentro la pagina di un canale non filtro nulla.</div>
+    <div id="ytlist"></div>
+    <div class="yadd"><button id="ytcur">➕ Ammetti il canale di questa pagina</button></div>
+    <div class="yadd"><input id="ytman" placeholder="oppure scrivi @nomecanale o incolla il suo indirizzo" spellcheck="false"><button id="ytmanb">Aggiungi</button></div>
+  </div>
+  <div id="hpanel" class="ppanel hide">
+    <div class="phead"><b>🕘 Cronologia</b><button id="hx">✕</button></div>
+    <input id="hsearch" placeholder="Cerca nella cronologia" spellcheck="false">
+    <label class="yrow"><input type="checkbox" id="hon"> Salva le pagine che visito</label>
+    <div id="hlist"></div>
+    <div id="hfoot"><button id="hc_hour">Cancella l'ultima ora</button><button id="hc_today">Cancella oggi</button><button id="hc_all">Cancella tutto</button></div>
+  </div>
+  <div id="dpanel" class="ppanel hide">
+    <div class="phead"><b>⬇ Download</b><button id="dfolder" title="Apri la cartella Download">📂</button><button id="dclear" title="Togli dall'elenco quelli finiti o falliti">🧹</button><button id="dx">✕</button></div>
+    <div id="flist"></div>
+    <div id="dlist"></div>
+    <div id="dempty" class="yempty">Nessun download. Quando scarichi un file o un video lo vedi qui con il progresso.</div>
   </div>
   <div id="favbar" class="hide"></div>
   <div id="stage">
@@ -88,7 +138,7 @@ webview.bg{visibility:hidden;pointer-events:none}
     </div>
     <div id="vpanel" class="hide">
       <div id="vhead"><b>🎬 Video trovati</b><button id="vscan" title="Cerca di nuovo nel codice della pagina">⟳ Scansiona</button><button id="vlogbtn" title="Mostra il log per capire cosa va storto">🐞 Log</button><button id="vclose">✕</button></div>
-      <div id="vdemo" class="hide"></div><div id="dlist"></div><div id="vlist"></div>
+      <div id="vdemo" class="hide"></div><div id="vlist"></div>
       <div id="vlogbox" class="hide">
         <div id="vlogbar"><button id="vcopy">📋 Copia</button><button id="vlogfile">📂 Apri file</button><span>Incolla il log in chat se un download non va.</span></div>
         <textarea id="vlog" readonly spellcheck="false"></textarea>

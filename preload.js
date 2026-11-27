@@ -17,9 +17,24 @@ contextBridge.exposeInMainWorld("bn", {
   dbgGet: () => ipcRenderer.invoke("dbg:get"),
   dbgOpen: () => ipcRenderer.invoke("dbg:open"),
   onDbg: cb => ipcRenderer.on("dbg", (_e, l) => cb(l)),
+  // download di file (pannello ⬇)
+  filesList: () => ipcRenderer.invoke("files:list"),
+  filesCtl: (id, action) => ipcRenderer.invoke("files:ctl", id, action),
+  onFile: cb => ipcRenderer.on("files:dl", (_e, r) => cb(r)),
+  // pulizia della sessione dei siti
+  sessClear: o => ipcRenderer.invoke("sess:clear", o),
+  // cronologia
+  histAdd: (u, t) => ipcRenderer.send("hist:add", u, t),
+  histTitle: (u, t) => ipcRenderer.send("hist:title", u, t),
+  histList: (q, n) => ipcRenderer.invoke("hist:list", q, n),
+  histDel: (ts, u) => ipcRenderer.invoke("hist:del", ts, u),
+  histClear: range => ipcRenderer.invoke("hist:clear", range),
   // schede
   vidActive: id => ipcRenderer.invoke("vid:active", id),
   thumb: url => ipcRenderer.invoke("thumb:make", url),
+  ytLoad: () => ipcRenderer.invoke("yt:load"),
+  ytSave: o => ipcRenderer.invoke("yt:save", o),
+  ytChannel: id => ipcRenderer.invoke("yt:channel", id),
   pip: (id, mode) => ipcRenderer.invoke("pip", id, mode),
   twitchSet: on => ipcRenderer.invoke("twitch:set", on),
   onPasteGo: cb => ipcRenderer.on("pastego", (_e, t) => cb(t)),

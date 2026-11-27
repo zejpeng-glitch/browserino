@@ -1,6 +1,6 @@
 {
   "name": "browserino-pc",
-  "version": "1.4.5",
+  "version": "1.4.9",
   "description": "Browserino per PC e Mac: browser pulito, senza popup e salti di pagina, con modalità player, schede, download video e registratore audio",
   "main": "main.js",
   "scripts": {
@@ -23,7 +23,8 @@
     "productName": "Browserino",
     "afterPack": "scripts/adhoc-sign.js",
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.ico"
     },
     "mac": {
       "category": "public.app-category.video",
@@ -36,7 +37,8 @@
       "gatekeeperAssess": false,
       "extendInfo": {
         "NSAudioCaptureUsageDescription": "Browserino registra l'audio del computer quando premi REC."
-      }
+      },
+      "icon": "build/icon.icns"
     },
     "files": [
       "main.js",
@@ -50,6 +52,11 @@
       "contextmenu.js",
       "twitchblock.js",
       "thumbs.js",
+      "history.js",
+      "filedl.js",
+      "sessreset.js",
+      "ytfilter.js",
+      "yt-filter.js",
       "twitch-vaft.js",
       "downloader.js",
       "player.html",
@@ -58,7 +65,13 @@
       "recorder.js",
       "edition.json",
       "edition.js",
-      "vendor/**"
-    ]
+      "vendor/**",
+      "build/icon.png"
+    ],
+    "nsis": {
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    }
   }
 }

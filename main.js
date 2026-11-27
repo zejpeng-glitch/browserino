@@ -9,6 +9,10 @@ const edition = require("./edition");
 const ctxMenu = require("./contextmenu");
 const twitch = require("./twitchblock");
 const thumbs = require("./thumbs");
+const ytfilter = require("./ytfilter");
+const history = require("./history");
+const sessreset = require("./sessreset");
+const filedl = require("./filedl");
 
 let win;
 const cfgFile = () => path.join(app.getPath("userData"), "browserino.json");
@@ -118,7 +122,7 @@ function setupGuest(wc) {
   });
 
   // scorciatoie anche quando il focus è dentro la pagina
-  const FWD = new Set(["ctrl+t", "ctrl+w", "ctrl+tab", "ctrl+shift+tab", "ctrl+l", "ctrl+d", "ctrl+j", "ctrl+shift+r", "ctrl+shift+b", "ctrl+shift+p", "f5", "alt+arrowleft", "alt+arrowright",
+  const FWD = new Set(["ctrl+t", "ctrl+w", "ctrl+tab", "ctrl+shift+tab", "ctrl+l", "ctrl+d", "ctrl+j", "ctrl+shift+r", "ctrl+shift+b", "ctrl+shift+p", "ctrl+shift+j", IS_MAC ? "ctrl+y" : "ctrl+h", "f5", "ctrl+f5", "ctrl+shift+delete", "alt+arrowleft", "alt+arrowright",
     "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5", "ctrl+6", "ctrl+7", "ctrl+8", "ctrl+9"]);
   wc.on("before-input-event", (e, input) => {
     if (input.type !== "keyDown") return;
@@ -187,11 +191,20 @@ app.whenReady().then(() => {
   twitch.set(guestSes, app.getPath("userData"), cfg.twitchAdblock !== false, twDbg);
   ipcMain.handle("thumb:make", async (_e, url) => { try { return { ok: true, data: await thumbs.make(url, guestSes) }; } catch (e) { return { ok: false, err: (e && e.message) || String(e) }; } });
   ipcMain.handle("pip", (_e, id, mode) => togglePip(id, mode));
+  ytfilter.init({ ses: guestSes, dataDir: app.getPath("userData"), get: () => cfg.yt, set: v => { cfg.yt = v; saveCfg(cfg); }, dbg: twDbg });
   ipcMain.handle("twitch:set", (_e, on) => { cfg.twitchAdblock = !!on; saveCfg(cfg); return twitch.set(guestSes, app.getPath("userData"), !!on, twDbg); });
   recorder.init();
+  history.init();
+  // svuota cache / service worker / dati dei siti, solo su richiesta dell'utente (menu del pulsante ⟳)
+  ipcMain.handle("sess:clear", async (_e, o) => {
+    const r = await sessreset.clear(guestSes, o);
+    try { videos.forgetNetwork(); } catch (_) {}
+    return r;
+  });
+  filedl.init({ ses: guestSes, getWin: () => win, dataDir: app.getPath("userData") });
 
   win = new BrowserWindow({
-    width: 1280, height: 800, backgroundColor: "#0e1117", title: edition.demo ? "Browserino Demo" : "Browserino", autoHideMenuBar: true,
+    width: 1280, height: 800, backgroundColor: "#0e1117", title: edition.demo ? "Browserino Demo" : "Browserino", autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.png"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), webviewTag: true, contextIsolation: true, nodeIntegration: false }
   });
   win.loadFile(path.join(__dirname, "ui", "index.html"));

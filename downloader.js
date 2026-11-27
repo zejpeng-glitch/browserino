@@ -107,14 +107,27 @@ async function getBuf(open, url, headers, limit = 400e6, what = "", meter = null
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// ---- link a tempo: molti CDN mettono la scadenza nell'indirizzo (e=, exp=, expires=...) ----
+// ---- link a tempo: molti CDN mettono la scadenza nell'indirizzo (e=, exp=, expires=, deadline=...) ----
+const EXP_KEYS = ["e", "exp", "expires", "expiry", "expire", "Expires", "deadline", "expiration"];
+const EXP_IN_TOKEN = /(?:^|[~;,&|])exp=(\d{9,13})(?=$|[~;,&|])/;   // dentro un gettone: Akamai hdnts=st=...~exp=...~hmac=...
+const toMs = v => { const n = +v; return n > 1e12 ? n : n * 1000; };
 function expiryOf(url) {
   try {
-    const q = new URL(url).searchParams;
-    for (const k of ["e", "exp", "expires", "expiry", "expire", "Expires"]) {
+    const u = new URL(url), q = u.searchParams;
+    for (const k of EXP_KEYS) {
       const v = q.get(k);
-      if (v && /^\d{9,13}$/.test(v)) { const n = +v; return n > 1e12 ? n : n * 1000; }
+      if (v && /^\d{9,13}$/.test(v)) return toMs(v);
     }
+    // Akamai e simili: la scadenza è dentro il gettone (hdnts, hdntl, hdnea, __token__)
+    for (const k of ["hdnts", "hdntl", "hdnea", "__token__"]) {
+      const v = q.get(k), m = v && EXP_IN_TOKEN.exec(v);
+      if (m) return toMs(m[1]);
+    }
+    const pm = /(?:hdnts|hdntl|hdnea)=(?:[^\/]*?[~;,&|])?exp=(\d{9,13})/.exec(u.pathname); // a volte il gettone sta nel percorso
+    if (pm) return toMs(pm[1]);
+    // S3 / link firmati: data di firma + durata in secondi
+    const d = q.get("X-Amz-Date"), s = q.get("X-Amz-Expires"), dm = d && /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(d);
+    if (dm && s && /^\d{1,7}$/.test(s)) return Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +dm[4], +dm[5], +dm[6]) + (+s) * 1000;
   } catch (_) {}
   return null;
 }
@@ -158,18 +171,38 @@ async function probeHls(open, url, headers) {
 }
 
 let ffCache;
-function findFfmpeg() {
-  if (ffCache !== undefined) return ffCache;
+function ffCandidates() {
   const home = os.homedir();
   const exe = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
-  const c = [process.env.FFMPEG_PATH, "ffmpeg", path.join(home, "Downloads", "YT-DLP", exe),
+  return [process.env.FFMPEG_PATH, "ffmpeg", path.join(home, "Downloads", "YT-DLP", exe),
     path.join(__dirname, exe), path.join(__dirname, "..", exe),
     // le app del Mac non vedono il PATH di Homebrew
     "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg"].filter(Boolean);
+}
+// versione che blocca (fino a 5 s per ogni candidato): resta per chi la chiama in modo sincrono (cattura, registratore)
+function findFfmpeg() {
+  if (ffCache !== undefined) return ffCache;
   ffCache = null;
-  for (const x of c) {
+  for (const x of ffCandidates()) {
     try { if (spawnSync(x, ["-version"], { timeout: 5000 }).status === 0) { ffCache = x; break; } } catch (_) {}
   }
+  return ffCache;
+}
+// versione che non blocca: la chiamo all'avvio, così quando serve il risultato è già in memoria e la finestra non si ferma
+function runOk(x, args, timeout) {
+  return new Promise(res => {
+    let p, t;
+    try { p = spawn(x, args, { windowsHide: true, stdio: "ignore" }); } catch (_) { return res(false); }
+    t = setTimeout(() => { try { p.kill(); } catch (_) {} res(false); }, timeout);
+    p.on("error", () => { clearTimeout(t); res(false); });
+    p.on("close", code => { clearTimeout(t); res(code === 0); });
+  });
+}
+async function warmFfmpeg() {
+  if (ffCache !== undefined) return ffCache;
+  let found = null;
+  for (const x of ffCandidates()) { if (await runOk(x, ["-version"], 5000)) { found = x; break; } }
+  if (ffCache === undefined) ffCache = found;
   return ffCache;
 }
 
@@ -190,6 +223,18 @@ function durationOf(ff, file) {
     const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec((r.stderr || "") + (r.stdout || ""));
     return m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : null;
   } catch (_) { return null; }
+}
+// come durationOf, ma senza fermare la finestra (spawnSync poteva bloccarla fino a 20 s)
+function durationOfAsync(ff, file) {
+  return new Promise(resolve => {
+    let out = "", p, t;
+    try { p = spawn(ff, ["-hide_banner", "-i", file], { windowsHide: true }); } catch (_) { return resolve(null); }
+    t = setTimeout(() => { try { p.kill(); } catch (_) {} resolve(null); }, 20000);
+    const take = d => { out += d; };
+    p.stdout.on("data", take); p.stderr.on("data", take);
+    p.on("error", () => { clearTimeout(t); resolve(null); });
+    p.on("close", () => { clearTimeout(t); const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(out); resolve(m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : null); });
+  });
 }
 const demoNote = f => "Versione demo: salvato l'" + Math.round(f * 100) + "% del video. La versione Pro lo scarica intero.";
 const seqIv = n => { const b = Buffer.alloc(16); b.writeUInt32BE(n >>> 0, 12); return b; };
@@ -252,7 +297,21 @@ async function downloadHls({ open, url, headers, outPath, pick, onProgress = () 
     st.conc = on ? BOOST : Math.min(st.conc, concurrency);
     LOG(on ? "⚡ boost acceso: fino a " + BOOST + " richieste alla volta" : "⚡ boost spento: " + st.conc + " richieste alla volta");
   };
-  const urlOf = u => (st.search ? withSearch(u, st.search) : u);
+  // Rinnovo "in anticipo": se il link in uso scade tra poco e la pagina ne ha già uno più nuovo, passo a quello
+  // prima che i segmenti comincino a ricevere 403 (così non parte la raffica di errori e nuovi tentativi).
+  const SOON = 20000;
+  function fresher(u) {
+    if (!tokens || !tokens.latest) return;
+    try {
+      const cur = st.search ? withSearch(u, st.search) : u, ex = expiryOf(cur);
+      if (ex == null || ex - Date.now() > SOON) return;
+      const ns = tokens.latest(cur);
+      if (!ns || ns === new URL(cur).search) return;
+      const ne = expiryOf(withSearch(cur, ns));
+      if (ne != null && ne > ex) { st.search = ns; LOG("🔑 passo al link nuovo prima che scada (valido fino alle " + hhmmss(ne) + ")"); }
+    } catch (_) {}
+  }
+  const urlOf = u => { fresher(u); return st.search ? withSearch(u, st.search) : u; };
   const sameQ = (u, ns) => new URL(urlOf(u)).search === ns;
   const accept = (u, ns) => {
     if (!ns || sameQ(u, ns)) return false;
@@ -393,7 +452,7 @@ async function downloadDirect({ open, url, headers, outPath, onProgress = () => 
     const full = outPath + ".full" + (path.extname(outPath) || "");
     await downloadDirect({ open, url, headers, outPath: full, onProgress, signal });
     try {
-      const dur = durationOf(ff, full);
+      const dur = await durationOfAsync(ff, full);
       if (!dur) throw new Error("non riesco a leggere la durata del video per la demo");
       onProgress({ pct: 100, text: "taglio (demo)" });
       await runFfmpeg(ff, ["-y", "-loglevel", "error", "-i", full, "-t", String(Math.max(1, dur * fraction)), "-c", "copy", outPath]);
@@ -441,7 +500,7 @@ async function downloadAudio({ open, url, kind, headers, outPath, pick, onProgre
     const args = ["-y", "-loglevel", "error", "-i", src, "-vn", "-map", "0:a:0", "-c:a", "libmp3lame", "-q:a", "2", "-map_metadata", "0"];
     let cut = false;
     if (fraction && kind !== "hls") { // demo, file intero scaricato: tengo solo la prima parte
-      const dur = durationOf(ff, src);
+      const dur = await durationOfAsync(ff, src);
       if (!dur) throw new Error("non riesco a leggere la durata per la demo");
       args.push("-t", String(Math.max(1, dur * fraction))); cut = true;
     }
@@ -456,4 +515,4 @@ async function downloadAudio({ open, url, kind, headers, outPath, pick, onProgre
   return { file: outPath, note: demoCut };
 }
 
-module.exports = { setLogger, maskH, expiryOf, isExpired, hhmmss, parseMaster, parseMedia, probeHls, downloadHls, downloadDirect, downloadAudio, findFfmpeg, runFfmpeg, durationOf, h1 };
+module.exports = { setLogger, maskH, expiryOf, isExpired, hhmmss, parseMaster, parseMedia, probeHls, downloadHls, downloadDirect, downloadAudio, findFfmpeg, warmFfmpeg, runFfmpeg, durationOf, durationOfAsync, h1, NETERR };

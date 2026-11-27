@@ -123,12 +123,14 @@ function wire(t) {
   });
   v.addEventListener("did-navigate", function (e) {
     t.url = e.url; t.home = false;
+    if (cfg.histOff !== true) window.bn.histAdd(e.url, "");
     if (t === cur) { addr.value = e.url; refreshNav(); refreshFav(); }
     drawTabs();
   });
-  v.addEventListener("did-navigate-in-page", function (e) { if (e.isMainFrame) { t.url = e.url; if (t === cur) addr.value = e.url; } });
+  v.addEventListener("did-navigate-in-page", function (e) { if (e.isMainFrame) { t.url = e.url; if (cfg.histOff !== true) window.bn.histAdd(e.url, ""); if (t === cur) { addr.value = e.url; refreshNav(); refreshFav(); } } });
+  v.addEventListener("did-stop-loading", function () { if (t === cur) refreshNav(); });
   v.addEventListener("page-favicon-updated", function (e) { if (e.favicons && e.favicons[0]) t.icon = e.favicons[0]; });
-  v.addEventListener("page-title-updated", function (e) { t.title = e.title; drawTabs(); });
+  v.addEventListener("page-title-updated", function (e) { t.title = e.title; if (cfg.histOff !== true && t.url) window.bn.histTitle(t.url, e.title); drawTabs(); });
   v.addEventListener("did-fail-load", function (e) { if (e.isMainFrame && e.errorCode !== -3 && t === cur) toast("Non riesco ad aprire la pagina (" + e.errorDescription + ")"); });
 }
 
@@ -245,6 +247,41 @@ function refreshNav() {
 $("back").onclick = function () { view.goBack(); };
 $("fwd").onclick = function () { view.goForward(); };
 $("reload").onclick = function () { if (!cur.home) view.reload(); };
+
+// ---------------- reset della sessione dei siti (tasto destro su ⟳, Ctrl+F5, Ctrl+Maiusc+Canc) ----------------
+// Mai in automatico al cambio scheda: service worker e cache sono per sito, non per scheda,
+// e svuotarli ogni volta rallenterebbe le pagine e farebbe uscire dai siti. Solo se lo chiede l'utente.
+var clearing = false;
+function hardReload() { if (cur && !cur.home) { try { view.reloadIgnoringCache(); } catch (e) { view.reload(); } } }
+function originOf(u) { try { var o = new URL(u); return /^https?:$/.test(o.protocol) ? o.origin : ""; } catch (e) { return ""; } }
+function mb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
+function resetSession(level, thisSite) {
+  if (clearing) return;
+  var origin = thisSite ? originOf(curUrl()) : "";
+  if (thisSite && !origin) { toast("Apri prima un sito"); return; }
+  clearing = true; toast("Pulizia in corso…", 8000);
+  window.bn.sessClear({ level: level, origin: origin }).then(function (r) {
+    clearing = false;
+    toast(r.ok ? "Pulito" + (r.freed ? " · liberati " + mb(r.freed) : "") : "Pulizia incompleta: " + r.errors[0], r.ok ? 2600 : 5000);
+    if (cur && !cur.home) { try { view.reloadIgnoringCache(); } catch (e) { view.reload(); } }
+  }, function (e) { clearing = false; toast("Pulizia non riuscita: " + (e && e.message || e), 5000); });
+}
+function sessMenu(x, y) {
+  var host = ""; try { host = new URL(curUrl()).hostname; } catch (e) {}
+  var items = [["Ricarica ignorando la cache", hardReload]];
+  if (host) items.push(["Pulisci cache e service worker di " + host, function () { resetSession("light", true); }]);
+  items.push(["Pulisci cache e service worker (tutti i siti)", function () { resetSession("light", false); }]);
+  items.push(["Pulisci anche i dati dei siti (non i login)", function () { resetSession("storage", false); }]);
+  items.push(["Esci da tutti i siti (cancella anche i cookie)", function () { sureBtnMenu(); }]);
+  showMenu(x, y, items);
+}
+var armedAll = 0;
+function sureBtnMenu() {
+  if (Date.now() - armedAll < 5000) { armedAll = 0; resetSession("all", false); return; }
+  armedAll = Date.now(); toast("Esci da tutti i siti: rifai il clic sulla voce entro 5 secondi per confermare", 5000);
+  var r = $("reload").getBoundingClientRect(); sessMenu(r.left, r.bottom + 4);
+}
+$("reload").addEventListener("contextmenu", function (e) { e.preventDefault(); var r = $("reload").getBoundingClientRect(); sessMenu(r.left, r.bottom + 4); });
 $("homeBtn").onclick = showHome;
 addr.onkeydown = function (e) { if (e.key === "Enter") go(addr.value); };
 $("fav").onclick = function () {
@@ -298,6 +335,72 @@ function doPip() {
   });
 }
 $("pip").onclick = doPip;
+// ---------------- filtro YouTube ----------------
+var yt = null;
+var YT_OPTS = [
+  ["shorts", "Nascondi gli Shorts (i link /shorts si aprono come video normali)"],
+  ["ads", "Nascondi banner e spazi pubblicitari della pagina"],
+  ["extra", "Nascondi le sezioni extra in home e ricerca (post, notizie, «per te»)"],
+  ["endcards", "Nascondi schede e suggerimenti sopra il video"],
+  ["chips", "Nascondi la barra delle categorie in home"],
+  ["home", "Home vuota: nascondi tutti i video consigliati"],
+  ["related", "Nascondi i video consigliati accanto al video"],
+  ["comments", "Nascondi i commenti"],
+  ["autoplay", "Spegni la riproduzione automatica del prossimo video"]
+];
+function ytSave() { window.bn.ytSave(yt).then(function (c) { if (c) yt = c; drawYt(); }); }
+function drawYt() {
+  if (!yt) return;
+  $("yt_on").checked = yt.on; $("yt_only").checked = yt.only;
+  $("ytbtn").classList.toggle("on", yt.on && (yt.only || Object.keys(yt.opts).some(function (k) { return yt.opts[k]; })));
+  var box = $("ytopts"); box.innerHTML = "";
+  YT_OPTS.forEach(function (o) {
+    var l = document.createElement("label"); l.className = "yrow";
+    var c = document.createElement("input"); c.type = "checkbox"; c.checked = !!yt.opts[o[0]];
+    c.onchange = function () { yt.opts[o[0]] = c.checked; ytSave(); };
+    l.appendChild(c); l.appendChild(document.createTextNode(o[1])); box.appendChild(l);
+  });
+  var lst = $("ytlist"); lst.innerHTML = "";
+  if (!yt.chans.length) lst.innerHTML = '<div class="yempty">Nessun canale nella lista.</div>';
+  yt.chans.forEach(function (c, i) {
+    var d = document.createElement("div"); d.className = "ych";
+    var s = document.createElement("span"); s.textContent = c.name || c.key; d.appendChild(s);
+    if (c.key && c.name) { var k = document.createElement("small"); k.textContent = c.key; d.appendChild(k); }
+    var x = document.createElement("i"); x.textContent = "✕"; x.title = "Togli dalla lista";
+    x.onclick = function () { yt.chans.splice(i, 1); ytSave(); };
+    d.appendChild(x); lst.appendChild(d);
+  });
+}
+function ytHas(c) { return yt.chans.some(function (e) { return (c.key && e.key === c.key) || (c.name && e.name && e.name.toLowerCase() === c.name.toLowerCase()); }); }
+function ytAdd(c) {
+  if (ytHas(c)) { toast("Questo canale è già nella lista"); return; }
+  yt.chans.push(c); ytSave(); toast("Canale aggiunto: " + (c.name || c.key));
+}
+$("ytbtn").onclick = function () { togglePanel("ytpanel"); if (!yt) window.bn.ytLoad().then(function (c) { yt = c; drawYt(); }); else drawYt(); };
+$("ytx").onclick = function () { $("ytpanel").classList.add("hide"); };
+$("yt_on").onchange = function () { yt.on = $("yt_on").checked; ytSave(); };
+$("yt_only").onchange = function () { yt.only = $("yt_only").checked; ytSave(); if (yt.only && !yt.chans.length) toast("Aggiungi almeno un canale, altrimenti non vedi nulla", 4000); };
+$("ytcur").onclick = function () {
+  if (!cur || cur.home || !cur.wcId) { toast("Apri prima un video o la pagina di un canale su YouTube"); return; }
+  window.bn.ytChannel(cur.wcId).then(function (c) {
+    if (!c) toast("Qui non vedo un canale: apri un video o la pagina di un canale di YouTube", 4000); else ytAdd(c);
+  });
+};
+function ytManual() {
+  var v = $("ytman").value.trim(); if (!v) return;
+  var key = "", id = "", name = "";
+  try {
+    var path = /^https?:/i.test(v) ? new URL(v).pathname : v;
+    var m = decodeURIComponent(path).match(/(@[^\/?#\s]+)|channel\/(UC[\w-]+)/);
+    if (m && m[1]) { key = m[1].toLowerCase(); name = m[1]; }
+    else if (m && m[2]) { key = "channel/" + m[2].toLowerCase(); id = m[2]; name = m[2]; }
+  } catch (e) {}
+  if (!key) { if (/^UC[\w-]{20,}$/.test(v)) { key = "channel/" + v.toLowerCase(); id = v; name = v; } else name = v; }
+  ytAdd({ key: key, id: id, name: name }); $("ytman").value = "";
+}
+$("ytmanb").onclick = ytManual;
+$("ytman").onkeydown = function (e) { e.stopPropagation(); if (e.key === "Enter") ytManual(); };
+window.bn.ytLoad().then(function (c) { yt = c; drawYt(); });
 function drawTw() { $("tw").classList.toggle("on", cfg.twitch !== false); }
 $("tw").onclick = function () {
   cfg.twitch = cfg.twitch === false; drawTw(); window.bn.twitchSet(cfg.twitch);
@@ -352,7 +455,7 @@ window.bn.onVideos(function (l) {
   if (more) toast("🎬 Video trovato! Premi il pulsante 🎬");
   renderVideos();
 });
-$("vid").onclick = function () { $("vpanel").classList.toggle("hide"); renderVideos(); };
+$("vid").onclick = function () { var open = !$("vpanel").classList.contains("hide"); PANELS.forEach(function (p) { $(p).classList.add("hide"); }); $("vpanel").classList.toggle("hide", open); renderVideos(); };
 $("vclose").onclick = function () { $("vpanel").classList.add("hide"); };
 $("vscan").onclick = function () {
   if (cur.home || !cur.ready) return;
@@ -363,13 +466,14 @@ $("vscan").onclick = function () {
 var dls = {}; // id -> { id, name, pct, text, state: run|paused|done|err|canceled }
 function activeDls() { return Object.keys(dls).filter(function (k) { var s = dls[k].state; return s === "run" || s === "paused" || s === "capture" || s === "saving"; }).length; }
 function updateVidBtn() {
-  var n = activeDls();
-  $("vid").textContent = "🎬 " + vlist.length + (n ? " ⬇" + n : "");
+  $("vid").textContent = "🎬 " + vlist.length;
+  updateDlBtn();
 }
 function renderDls() {
   var box = $("dlist"); box.innerHTML = "";
   var ids = Object.keys(dls).map(Number).sort(function (a, b) { return b - a; });
-  if (ids.length) { var hd = document.createElement("div"); hd.className = "dh"; hd.textContent = "⬇ Download"; box.appendChild(hd); }
+  if (ids.length) { var hd = document.createElement("div"); hd.className = "dh"; hd.textContent = "🎬 Video"; box.appendChild(hd); }
+  updateDempty();
   ids.forEach(function (id) {
     var j = dls[id], r = document.createElement("div"); r.className = "drow " + j.state;
     var top = document.createElement("div"); top.className = "dtop";
@@ -402,6 +506,7 @@ function renderDls() {
   });
 }
 window.bn.onDl(function (d) {
+  if (!dls[d.id]) showPanel("dpanel"); // un download nuovo: apro subito il pannello, così si vede
   var j = dls[d.id] || (dls[d.id] = { id: d.id, name: d.name || "download", pct: 0, text: "parto", state: "run" });
   if (d.name) j.name = d.name;
   if (d.boostable) j.boostable = true;
@@ -417,6 +522,138 @@ window.bn.onDl(function (d) {
   }
   renderDls(); updateVidBtn();
 });
+
+// ---------------- pannelli: uno alla volta ----------------
+var PANELS = ["ytpanel", "hpanel", "dpanel"];
+function closePanels() { PANELS.forEach(function (p) { $(p).classList.add("hide"); }); $("vpanel").classList.add("hide"); }
+function showPanel(id) { closePanels(); $(id).classList.remove("hide"); if (id === "hpanel") drawHist(); if (id === "dpanel") { renderFiles(); renderDls(); } }
+function togglePanel(id) { var open = !$(id).classList.contains("hide"); if (open) closePanels(); else showPanel(id); }
+
+// ---------------- download: file normali + video, un solo pannello ----------------
+var files = {}; // id -> { id, name, path, total, got, state: run|paused|done|err|canceled, speed, risky, gone, err }
+function fmtB(n) {
+  if (!(n > 0)) return "0 B";
+  var s = n < 1e3 ? n + " B" : n < 1e6 ? (n / 1e3).toFixed(0) + " KB" : n < 1e9 ? (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB" : (n / 1e9).toFixed(2) + " GB";
+  return s.replace(".", ",");
+}
+function fileActive() { return Object.keys(files).filter(function (k) { var s = files[k].state; return s === "run" || s === "paused"; }).map(function (k) { return files[k]; }); }
+function updateDlBtn() {
+  var fa = fileActive(), n = fa.length + activeDls(), b = $("dl");
+  var t = "⬇";
+  if (n === 1 && fa.length === 1 && fa[0].total > 0) t += " " + Math.round(fa[0].got * 100 / fa[0].total) + "%";
+  else if (n > 0) t += " " + n;
+  b.textContent = t; b.classList.toggle("on", n > 0);
+}
+function updateDempty() {
+  $("dempty").classList.toggle("hide", Object.keys(files).length > 0 || Object.keys(dls).length > 0);
+}
+function renderFiles() {
+  var box = $("flist"); box.innerHTML = "";
+  var list = Object.keys(files).map(function (k) { return files[k]; }).sort(function (a, b) { return b.start - a.start; });
+  if (list.length) { var hd = document.createElement("div"); hd.className = "dh"; hd.textContent = "📄 File"; box.appendChild(hd); }
+  list.forEach(function (f) {
+    var r = document.createElement("div"); r.className = "drow " + f.state + (f.gone ? " gone" : "");
+    var top = document.createElement("div"); top.className = "dtop";
+    var nm = document.createElement("div"); nm.className = "dname"; nm.textContent = f.name; nm.title = f.name + "\n" + (f.url || ""); top.appendChild(nm);
+    function btn(label, title, act) { var b = document.createElement("button"); b.textContent = label; b.title = title; b.onclick = function () { fileCtl(f, act); }; top.appendChild(b); }
+    if (f.state === "run") btn("⏸", "Metti in pausa", "pause");
+    if (f.state === "paused") btn("▶", "Riprendi", "resume");
+    if (f.state === "run" || f.state === "paused") btn("✕", "Annulla e cancella il file parziale", "cancel");
+    if (f.state === "done" && !f.gone && !f.risky) btn("↗", "Apri il file", "open");
+    if (f.state === "done") btn("📂", f.risky ? "Mostra nella cartella (i programmi non li apro da qui)" : "Mostra nella cartella", "show");
+    if (f.state === "done" || f.state === "err" || f.state === "canceled") btn("✕", "Togli dall'elenco (il file resta nella cartella)", "remove");
+    r.appendChild(top);
+    var pct = f.state === "done" ? 100 : f.total > 0 ? Math.min(100, Math.round(f.got * 100 / f.total)) : 0;
+    var bar = document.createElement("div"); bar.className = "dbar"; var fill = document.createElement("i"); fill.style.width = pct + "%"; bar.appendChild(fill); r.appendChild(bar);
+    var tx = document.createElement("div"); tx.className = "dtxt";
+    if (f.state === "run") tx.textContent = (f.total > 0 ? pct + "% · " + fmtB(f.got) + " di " + fmtB(f.total) : fmtB(f.got)) + (f.speed > 0 ? " · " + fmtB(f.speed) + "/s" : "");
+    else if (f.state === "paused") tx.textContent = "⏸ " + (f.err || "In pausa") + (f.total > 0 ? " · " + pct + "%" : "");
+    else if (f.state === "done") tx.textContent = f.gone ? "⚠ Il file non c'è più nella cartella" : "✅ Salvato · " + fmtB(f.total || f.got) + (f.risky ? " · programma: non lo apro da qui" : "");
+    else if (f.state === "canceled") tx.textContent = "⛔ Annullato";
+    else tx.textContent = "⚠ " + (f.err || "Non riuscito");
+    r.appendChild(tx);
+    if (f.state === "done" && f.path) { var pp = document.createElement("div"); pp.className = "dpath"; pp.textContent = f.path; pp.title = f.path; r.appendChild(pp); }
+    box.appendChild(r);
+  });
+  updateDempty(); updateDlBtn();
+}
+function fileCtl(f, act) {
+  window.bn.filesCtl(f.id, act);
+  if (act === "remove") { delete files[f.id]; renderFiles(); }
+}
+window.bn.onFile(function (r) {
+  var prev = files[r.id];
+  files[r.id] = r;
+  if (!prev && r.state === "run") { showPanel("dpanel"); toast("⬇ Scarico " + r.name); }
+  else if (prev && prev.state !== "done" && r.state === "done") toast("Scaricato: " + r.name);
+  else if (prev && prev.state !== "err" && r.state === "err") toast("Download non riuscito: " + r.name, 4000);
+  renderFiles();
+});
+$("dl").onclick = function () { togglePanel("dpanel"); };
+$("dx").onclick = closePanels;
+$("dfolder").onclick = function () { window.bn.filesCtl("", "folder"); };
+$("dclear").onclick = function () {
+  window.bn.filesCtl("", "clear");
+  Object.keys(files).forEach(function (k) { var s = files[k].state; if (s !== "run" && s !== "paused") delete files[k]; });
+  Object.keys(dls).forEach(function (k) { var s = dls[k].state; if (s === "done" || s === "err" || s === "canceled") { window.bn.vidCtl(+k, "remove"); delete dls[k]; } });
+  renderFiles(); renderDls(); updateVidBtn();
+};
+window.bn.filesList().then(function (l) { l.forEach(function (r) { files[r.id] = r; }); renderFiles(); });
+
+// ---------------- cronologia ----------------
+var histSeq = 0;
+function two(n) { return ("0" + n).slice(-2); }
+function dayLabel(ts) {
+  var d = new Date(ts), n = new Date();
+  var a = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), b = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+  var diff = Math.round((b - a) / 864e5);
+  if (diff === 0) return "Oggi"; if (diff === 1) return "Ieri";
+  var o = { weekday: "long", day: "numeric", month: "long" }; if (d.getFullYear() !== n.getFullYear()) o.year = "numeric";
+  return d.toLocaleDateString("it-IT", o);
+}
+function drawHist() {
+  var q = $("hsearch").value, my = ++histSeq;
+  $("hon").checked = cfg.histOff !== true;
+  window.bn.histList(q, 400).then(function (l) {
+    if (my !== histSeq) return; // è già partita una ricerca più recente
+    var box = $("hlist"); box.innerHTML = "";
+    if (!l.length) { var e = document.createElement("div"); e.className = "yempty"; e.textContent = q ? "Nessun risultato." : "La cronologia è vuota."; box.appendChild(e); return; }
+    var lastDay = "";
+    l.forEach(function (e) {
+      var dl = dayLabel(e.ts);
+      if (dl !== lastDay) { var h = document.createElement("div"); h.className = "hday"; h.textContent = dl; box.appendChild(h); lastDay = dl; }
+      var r = document.createElement("div"); r.className = "hrow"; r.title = e.u;
+      var i = document.createElement("div"); i.className = "hi";
+      var t = document.createElement("div"); t.className = "ht"; t.textContent = e.t || hostName(e.u);
+      var u = document.createElement("div"); u.className = "hu"; u.textContent = e.u;
+      i.appendChild(t); i.appendChild(u);
+      var tm = document.createElement("span"); tm.className = "hh"; var d = new Date(e.ts); tm.textContent = two(d.getHours()) + ":" + two(d.getMinutes());
+      var x = document.createElement("i"); x.textContent = "✕"; x.title = "Togli dalla cronologia";
+      x.onclick = function (ev) { ev.stopPropagation(); window.bn.histDel(e.ts, e.u).then(drawHist); };
+      r.onclick = function (ev) { if (ev.ctrlKey || ev.metaKey) { newTab(e.u, false); toast("Aperto in una nuova scheda"); } else { closePanels(); go(e.u); } };
+      r.onauxclick = function (ev) { if (ev.button === 1) { ev.preventDefault(); newTab(e.u, false); toast("Aperto in una nuova scheda"); } };
+      r.appendChild(i); r.appendChild(tm); r.appendChild(x); box.appendChild(r);
+    });
+  });
+}
+var hsT;
+$("hsearch").oninput = function () { clearTimeout(hsT); hsT = setTimeout(drawHist, 150); };
+$("hsearch").onkeydown = function (e) { e.stopPropagation(); if (e.key === "Escape") closePanels(); };
+$("hist").onclick = function () { togglePanel("hpanel"); if (!$("hpanel").classList.contains("hide")) $("hsearch").focus(); };
+$("hx").onclick = closePanels;
+$("hon").onchange = function () { cfg.histOff = !$("hon").checked; window.bn.setCfg({ histOff: cfg.histOff }); toast(cfg.histOff ? "Cronologia spenta: non salvo più le pagine" : "Cronologia accesa"); };
+// cancellazione con doppio clic (il primo chiede conferma)
+function sureBtn(id, label, fn) {
+  var b = $(id), tm;
+  b.onclick = function () {
+    if (b.classList.contains("sure")) { clearTimeout(tm); b.classList.remove("sure"); b.textContent = label; fn(); return; }
+    b.classList.add("sure"); b.textContent = "Sicuro? Clic di nuovo";
+    tm = setTimeout(function () { b.classList.remove("sure"); b.textContent = label; }, 3000);
+  };
+}
+sureBtn("hc_hour", "Cancella l'ultima ora", function () { window.bn.histClear("hour").then(function (n) { toast("Tolte " + n + " voci"); drawHist(); }); });
+sureBtn("hc_today", "Cancella oggi", function () { window.bn.histClear("today").then(function (n) { toast("Tolte " + n + " voci"); drawHist(); }); });
+sureBtn("hc_all", "Cancella tutto", function () { window.bn.histClear("all").then(function (n) { toast("Cronologia cancellata (" + n + " voci)"); drawHist(); }); });
 
 // ---- log di debug ----
 var logOn = false, logTa = $("vlog");
@@ -450,8 +687,13 @@ function shortcut(c) {
     case "ctrl+shift+p": doPip(); return true;
     case "ctrl+shift+b": cfg.favbar = cfg.favbar === false; save(); return true;
     case "ctrl+j": $("vid").click(); return true;
+    case "ctrl+shift+j": togglePanel("dpanel"); return true;
+    case "ctrl+h": if (IS_MAC) return false; togglePanel("hpanel"); if (!$("hpanel").classList.contains("hide")) $("hsearch").focus(); return true;
+    case "ctrl+y": if (!IS_MAC) return false; togglePanel("hpanel"); if (!$("hpanel").classList.contains("hide")) $("hsearch").focus(); return true;
     case "ctrl+shift+r": $("rec").click(); return true;
     case "f5": if (!cur.home) view.reload(); return true;
+    case "ctrl+f5": hardReload(); return true;
+    case "ctrl+shift+delete": var rb = $("reload").getBoundingClientRect(); sessMenu(rb.left, rb.bottom + 4); return true;
     case "alt+arrowleft": if (!cur.home) view.goBack(); return true;
     case "alt+arrowright": if (!cur.home) view.goForward(); return true;
   }
@@ -461,12 +703,13 @@ window.bn.onShortcut(shortcut);
 document.addEventListener("keydown", function (e) {
   var c = (e.ctrlKey || (IS_MAC && e.metaKey) ? "ctrl+" : "") + (e.shiftKey ? "shift+" : "") + (e.altKey ? "alt+" : "") + e.key.toLowerCase();
   if (c === "ctrl+shift+r") return; // lo gestisce rec.js
+  if (c === "escape" && PANELS.some(function (p) { return !$(p).classList.contains("hide"); })) { closePanels(); return; }
   if (shortcut(c)) e.preventDefault();
 });
 
 newTab(null, true);
 window.bn.getCfg().then(function (c) {
-  cfg.favs = c.favs || []; cfg.blockJump = c.blockJump !== false; cfg.favbar = c.favbar !== false; cfg.twitch = c.twitchAdblock !== false; if (Array.isArray(c.autoPip)) cfg.autoPip = c.autoPip;
+  cfg.favs = c.favs || []; cfg.blockJump = c.blockJump !== false; cfg.favbar = c.favbar !== false; cfg.twitch = c.twitchAdblock !== false; cfg.histOff = c.histOff === true; if (Array.isArray(c.autoPip)) cfg.autoPip = c.autoPip;
   drawJump(); drawTw(); drawTiles(); drawFavBar(); refreshNav();
 });
 
