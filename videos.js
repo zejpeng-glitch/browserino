@@ -56,7 +56,10 @@ function dbg(msg) {
 }
 
 const hostOf = u => { try { return new URL(u).hostname; } catch (_) { return ""; } };
-const keyOf = u => { try { const x = new URL(u); return x.host + x.pathname; } catch (_) { return u; } };
+// La chiave di una voce è host + percorso. Su alcuni CDN (es. vixcloud) la playlist master e le sue varianti (video, audio)
+// hanno lo stesso percorso e si distinguono solo per type= e rendition=: senza questi due parametri la variante audio
+// veniva scambiata per un nuovo link della master e il download prendeva la sola playlist audio (o solo video).
+const keyOf = u => { try { const x = new URL(u), t = x.searchParams.get("type"), r = x.searchParams.get("rendition"); return x.host + x.pathname + (t || r ? "#" + (t || "") + "/" + (r || "") : ""); } catch (_) { return u; } };
 const S = id => { let st = states.get(id); if (!st) { st = { id, items: new Map(), hidden: new Set(), reqHdr: new Map() }; states.set(id, st); } return st; };
 const pageUrl = id => { const w = guests.get(id); return w && !w.isDestroyed() ? w.getURL() : ""; };
 const pageTitle = id => { const w = guests.get(id); return w && !w.isDestroyed() ? w.getTitle() : ""; };
