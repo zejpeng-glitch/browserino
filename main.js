@@ -15,6 +15,8 @@ const sessreset = require("./sessreset");
 const filedl = require("./filedl");
 
 let win;
+const wins = new Set();
+const aw = () => (global.__bnActiveWin ? global.__bnActiveWin() : win);
 const cfgFile = () => path.join(app.getPath("userData"), "browserino.json");
 function loadCfg() { try { return JSON.parse(fs.readFileSync(cfgFile(), "utf8")); } catch (_) { return {}; } }
 function saveCfg(c) { try { fs.writeFileSync(cfgFile(), JSON.stringify(c, null, 1)); } catch (_) {} }
@@ -32,9 +34,15 @@ function site(host) {
 function hostOf(u) { try { return new URL(u).hostname; } catch (_) { return ""; } }
 
 let blockedCount = 0;
-function tell(kind, detail) {
+// finestra a cui appartiene una pagina (webview); in mancanza, quella in primo piano
+function ownerWin(wc) {
+  try { const h = wc && wc.hostWebContents; const w = h && BrowserWindow.fromWebContents(h); if (w && !w.isDestroyed()) return w; } catch (_) {}
+  const a = aw(); return a && !a.isDestroyed() ? a : null;
+}
+function sendUi(wc, ch, ...args) { const w = ownerWin(wc); if (w) w.webContents.send(ch, ...args); }
+function tell(kind, detail, wc) {
   blockedCount++;
-  if (win && !win.isDestroyed()) win.webContents.send("blocked", { n: blockedCount, kind, detail });
+  sendUi(wc, "blocked", { n: blockedCount, kind, detail });
 }
 
 // picture in picture: cerca il video grande della pagina (anche dentro gli iframe) e lo stacca / riattacca
@@ -84,13 +92,13 @@ function popup(items, wc, p, openTab) {
             case "reload": wc.reload(); break;
             case "inspect": wc.inspectElement(p.x, p.y); break;
             case "pip": togglePip(wc.id); break;
-            case "pastego": { const t = clipboard.readText().trim(); if (t && win && !win.isDestroyed()) win.webContents.send("pastego", t); break; }
+            case "pastego": { const t = clipboard.readText().trim(); if (t) sendUi(null, "pastego", t); break; }
           }
         } catch (e) {}
       }
     };
   });
-  if (tpl.length) Menu.buildFromTemplate(tpl).popup({ window: win });
+  if (tpl.length) Menu.buildFromTemplate(tpl).popup({ window: aw() || undefined });
 }
 
 function setupGuest(wc) {
@@ -105,20 +113,20 @@ function setupGuest(wc) {
     if (trusted() && /^https?:/i.test(url) && !isAd(hostOf(url))) {
       // Ctrl+clic / clic centrale su un link: nuova scheda vera
       if (disposition === "background-tab" || disposition === "foreground-tab") {
-        if (win && !win.isDestroyed()) win.webContents.send("newtab", url, disposition === "foreground-tab");
+        sendUi(wc, "newtab", url, disposition === "foreground-tab");
         return { action: "deny" };
       }
       // altrimenti: nella stessa scheda, solo se l'ho chiesto io con un clic e resta nello stesso sito
       if (site(hostOf(url)) === site(hostOf(wc.getURL()))) { setImmediate(() => wc.loadURL(url)); return { action: "deny" }; }
     }
-    tell("popup", url);
+    tell("popup", url, wc);
     return { action: "deny" };
   });
 
   // clic destro nella pagina
   wc.on("context-menu", (_e, p) => {
     const items = ctxMenu.pageMenu(p, { canBack: wc.canGoBack(), canFwd: wc.canGoForward() });
-    popup(items, wc, p, url => { if (win && !win.isDestroyed()) win.webContents.send("newtab", url, true); });
+    popup(items, wc, p, url => sendUi(wc, "newtab", url, true));
   });
 
   // scorciatoie anche quando il focus è dentro la pagina
@@ -127,18 +135,18 @@ function setupGuest(wc) {
   wc.on("before-input-event", (e, input) => {
     if (input.type !== "keyDown") return;
     const combo = (input.control || (IS_MAC && input.meta) ? "ctrl+" : "") + (input.shift ? "shift+" : "") + (input.alt ? "alt+" : "") + String(input.key).toLowerCase();
-    if (FWD.has(combo)) { e.preventDefault(); if (win && !win.isDestroyed()) win.webContents.send("shortcut", combo); }
+    if (FWD.has(combo)) { e.preventDefault(); sendUi(wc, "shortcut", combo); }
   });
 
   wc.on("will-navigate", (e, url) => {
     if (cfg.blockJump === false) return;
     const from = hostOf(wc.getURL()), to = hostOf(url);
     if (!from || !to) return;
-    if (isAd(to)) { e.preventDefault(); tell("pubblicità", url); return; }
-    if (site(from) !== site(to) && !trusted()) { e.preventDefault(); tell("salto", url); }
+    if (isAd(to)) { e.preventDefault(); tell("pubblicità", url, wc); return; }
+    if (site(from) !== site(to) && !trusted()) { e.preventDefault(); tell("salto", url, wc); }
   });
   wc.on("will-redirect", (e, url, _in, isMain) => {
-    if (isMain && isAd(hostOf(url))) { e.preventDefault(); tell("pubblicità", url); }
+    if (isMain && isAd(hostOf(url))) { e.preventDefault(); tell("pubblicità", url, wc); }
   });
 
   const inject = () => { wc.executeJavaScript(blockerJs).catch(() => {}); };
@@ -158,17 +166,17 @@ function setupGuest(wc) {
       if (cfg.autoFullscreen !== true) return;
       wc.executeJavaScript(
         "(function(){var v=window.__bnBig&&window.__bnBig();if(v&&!document.fullscreenElement){(v.requestFullscreen||v.webkitRequestFullscreen).call(v)}})()", true).catch(() => {});
-    } else if (msg.startsWith("__BN__:blocked:")) tell("pagina", msg.slice(15));
+    } else if (msg.startsWith("__BN__:blocked:")) tell("pagina", msg.slice(15), wc);
   });
 
-  wc.on("enter-html-full-screen", () => win && win.webContents.send("player", true));
-  wc.on("leave-html-full-screen", () => win && win.webContents.send("player", false));
+  wc.on("enter-html-full-screen", () => sendUi(wc, "player", true));
+  wc.on("leave-html-full-screen", () => sendUi(wc, "player", false));
 }
 
 function setupSession(ses) {
   ses.webRequest.onBeforeRequest((d, cb) => {
     const h = hostOf(d.url);
-    if (h && isAd(h) && d.resourceType !== "mainFrame") { blockedCount++; if (win && !win.isDestroyed()) win.webContents.send("blocked", { n: blockedCount, kind: "pubblicità", detail: h }); return cb({ cancel: true }); }
+    if (h && isAd(h) && d.resourceType !== "mainFrame") { blockedCount++; sendUi(d.webContents, "blocked", { n: blockedCount, kind: "pubblicità", detail: h }); return cb({ cancel: true }); }
     cb({});
   });
   ses.setPermissionRequestHandler((_wc, perm, cb) => cb(["fullscreen", "media", "clipboard-sanitized-write"].includes(perm)));
@@ -186,7 +194,7 @@ app.whenReady().then(() => {
   if (cfg.blockJump === undefined) cfg.blockJump = true;
   const guestSes = session.fromPartition("persist:browserino");
   setupSession(guestSes);
-  videos.init({ guestSes, getWin: () => win, isAd });
+  videos.init({ guestSes, getWin: () => aw(), isAd });
   const twDbg = m => { try { console.log(m); } catch (_) {} };
   twitch.set(guestSes, app.getPath("userData"), cfg.twitchAdblock !== false, twDbg);
   ipcMain.handle("thumb:make", async (_e, url) => { try { return { ok: true, data: await thumbs.make(url, guestSes) }; } catch (e) { return { ok: false, err: (e && e.message) || String(e) }; } });
@@ -201,24 +209,44 @@ app.whenReady().then(() => {
     try { videos.forgetNetwork(); } catch (_) {}
     return r;
   });
-  filedl.init({ ses: guestSes, getWin: () => win, dataDir: app.getPath("userData") });
+  filedl.init({ ses: guestSes, getWin: () => aw(), dataDir: app.getPath("userData") });
 
-  win = new BrowserWindow({
-    width: 1280, height: 800, backgroundColor: "#0e1117", title: edition.demo ? "Browserino Demo" : "Browserino", autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.png"),
-    webPreferences: { preload: path.join(__dirname, "preload.js"), webviewTag: true, contextIsolation: true, nodeIntegration: false }
-  });
-  win.loadFile(path.join(__dirname, "ui", "index.html"));
-  // clic destro sulla barra indirizzi e sugli altri campi dell'interfaccia
-  win.webContents.on("context-menu", (_e, p) => {
-    if (!p.isEditable) return;
-    popup(ctxMenu.addrMenu(p), win.webContents, p, () => {});
+  // finestre: la prima è "win"; altre si aprono staccando una scheda. Gli avvisi vanno a quella in primo piano.
+  function activeWin() {
+    const f = BrowserWindow.getFocusedWindow();
+    if (f && wins.has(f) && !f.isDestroyed()) return f;
+    if (win && !win.isDestroyed()) return win;
+    return [...wins].find(w => !w.isDestroyed()) || null;
+  }
+  global.__bnActiveWin = activeWin;
+  function createWin(url, x, y) {
+    const o = {
+      width: 1280, height: 800, backgroundColor: "#0a0a0b", title: edition.demo ? "Browserino Demo" : "Browserino", autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.png"),
+      webPreferences: { preload: path.join(__dirname, "preload.js"), webviewTag: true, contextIsolation: true, nodeIntegration: false }
+    };
+    if (Number.isFinite(x) && Number.isFinite(y)) { o.x = Math.round(x - 200); o.y = Math.round(y - 20); }
+    const w = new BrowserWindow(o);
+    wins.add(w);
+    w.on("closed", () => { wins.delete(w); if (w === win) win = activeWin(); });
+    w.loadFile(path.join(__dirname, "ui", "index.html"), url ? { query: { url } } : {});
+    // clic destro sulla barra indirizzi e sugli altri campi dell'interfaccia
+    w.webContents.on("context-menu", (_e, p) => {
+      if (!p.isEditable) return;
+      popup(ctxMenu.addrMenu(p), w.webContents, p, () => {});
+    });
+    return w;
+  }
+  win = createWin();
+  ipcMain.handle("tab:tear", (_e, u, x, y) => {
+    if (!/^https?:\/\//i.test(String(u || ""))) return false;
+    createWin(u, x, y); return true;
   });
 
   app.on("web-contents-created", (_e, wc) => { if (wc.getType() === "webview") setupGuest(wc); });
 
   ipcMain.handle("cfg:get", () => cfg);
   ipcMain.handle("cfg:set", (_e, patch) => { cfg = Object.assign(cfg, patch); saveCfg(cfg); return cfg; });
-  ipcMain.on("fs", (_e, on) => win.setFullScreen(!!on));
+  ipcMain.on("fs", (e, on) => { const w = BrowserWindow.fromWebContents(e.sender) || aw(); if (w) w.setFullScreen(!!on); });
   ipcMain.handle("edition:get", () => ({ demo: edition.demo, fraction: edition.fraction, recSecs: edition.recSecs, hasBuy: /^https?:\/\//i.test(edition.buyUrl) }));
   ipcMain.handle("edition:buy", () => { if (/^https?:\/\//i.test(edition.buyUrl)) { shell.openExternal(edition.buyUrl); return true; } return false; });
 });

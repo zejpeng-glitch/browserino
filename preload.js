@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld("bn", {
   onFile: cb => ipcRenderer.on("files:dl", (_e, r) => cb(r)),
   // pulizia della sessione dei siti
   sessClear: o => ipcRenderer.invoke("sess:clear", o),
+  // stacca una scheda in una nuova finestra
+  tabTear: (u, x, y) => ipcRenderer.invoke("tab:tear", u, x, y),
   // cronologia
   histAdd: (u, t) => ipcRenderer.send("hist:add", u, t),
   histTitle: (u, t) => ipcRenderer.send("hist:title", u, t),

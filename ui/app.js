@@ -1,7 +1,7 @@
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
 var addr = $("addr"), cfg = { favs: [], blockJump: true, favbar: true, twitch: true, autoPip: ["twitch.tv", "youtube.com"], last: "" };
-var tabs = [], cur = null, view = null, tabSeq = 1;
+var tabs = [], cur = null, view = null, tabSeq = 1, dragTab = null;
 var IS_MAC = /Mac/i.test(navigator.platform);
 var toastT;
 function toast(s, ms) { var t = $("toast"); t.textContent = s; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(function () { t.classList.remove("show"); }, ms || 2200); }
@@ -31,6 +31,24 @@ function drawTabs() {
     var x = document.createElement("i"); x.textContent = "✕"; x.title = "Chiudi (Ctrl+W)";
     x.onclick = function (e) { e.stopPropagation(); closeTab(t); };
     d.onclick = function () { select(t); };
+    // trascina: riordina tra le schede, oppure fuori dalla finestra per aprirla in una finestra nuova
+    d.draggable = true;
+    d.ondragstart = function (e) { e.dataTransfer.setData("text/plain", "bn-tab:" + t.id); e.dataTransfer.effectAllowed = "move"; dragTab = t; };
+    d.ondragover = function (e) { if (dragTab && dragTab !== t) { e.preventDefault(); d.classList.add("dover"); } };
+    d.ondragleave = function () { d.classList.remove("dover"); };
+    d.ondrop = function (e) {
+      e.preventDefault(); d.classList.remove("dover");
+      if (!dragTab || dragTab === t) return;
+      var from = tabs.indexOf(dragTab), to = tabs.indexOf(t);
+      tabs.splice(from, 1); tabs.splice(to, 0, dragTab); dragTab = null; drawTabs();
+    };
+    d.ondragend = function (e) {
+      var tt = dragTab; dragTab = null;
+      if (!tt || tabs.indexOf(tt) < 0 || tabs.length < 2) return;
+      var out = e.screenX < window.screenX || e.screenX > window.screenX + window.outerWidth || e.screenY < window.screenY || e.screenY > window.screenY + window.outerHeight;
+      if (!out || tt.home || !/^https?:/i.test(tt.url || "")) return;
+      window.bn.tabTear(tt.url, e.screenX, e.screenY).then(function (ok) { if (ok) closeTab(tt); });
+    };
     d.onauxclick = function (e) { if (e.button === 1) { e.preventDefault(); closeTab(t); } };
     d.appendChild(s); d.appendChild(x); box.appendChild(d);
   });
@@ -710,7 +728,8 @@ document.addEventListener("keydown", function (e) {
   if (shortcut(c)) e.preventDefault();
 });
 
-newTab(null, true);
+var startUrl = (new URLSearchParams(location.search)).get("url");
+newTab(startUrl && /^https?:/i.test(startUrl) ? startUrl : null, true);
 window.bn.getCfg().then(function (c) {
   cfg.favs = c.favs || []; cfg.blockJump = c.blockJump !== false; cfg.favbar = c.favbar !== false; cfg.twitch = c.twitchAdblock !== false; cfg.histOff = c.histOff === true; if (Array.isArray(c.autoPip)) cfg.autoPip = c.autoPip;
   drawJump(); drawTw(); drawTiles(); drawFavBar(); refreshNav();

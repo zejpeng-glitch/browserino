@@ -1,6 +1,6 @@
 {
   "name": "browserino-pc",
-  "version": "1.4.12",
+  "version": "1.4.13",
   "description": "Browserino per PC e Mac: browser pulito, senza popup e salti di pagina, con modalità player, schede, download video e registratore audio",
   "main": "main.js",
   "scripts": {
