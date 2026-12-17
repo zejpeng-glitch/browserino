@@ -92,7 +92,7 @@ function popup(items, wc, p, openTab) {
             case "reload": wc.reload(); break;
             case "inspect": wc.inspectElement(p.x, p.y); break;
             case "pip": togglePip(wc.id); break;
-            case "pastego": { const t = clipboard.readText().trim(); if (t) sendUi(null, "pastego", t); break; }
+            case "pastego": { Promise.resolve(clipboard.readText()).then(t => { t = String(t || "").trim(); if (t) sendUi(null, "pastego", t); }).catch(() => {}); break; }
           }
         } catch (e) {}
       }
@@ -110,10 +110,13 @@ function setupGuest(wc) {
   const trusted = () => now() - lastInput < 1500;
 
   wc.setWindowOpenHandler(({ url, disposition }) => {
-    if (trusted() && /^https?:/i.test(url) && !isAd(hostOf(url))) {
+    if ((trusted() || now() - lastMid < 900) && /^https?:/i.test(url) && !isAd(hostOf(url))) {
       // Ctrl+clic / clic centrale su un link: nuova scheda vera
       if (disposition === "background-tab" || disposition === "foreground-tab") {
-        sendUi(wc, "newtab", url, disposition === "foreground-tab");
+        const wheel = now() - lastMid < 900; // rotella appena premuta: resta dove sei
+        if (wheel && lastOpen.u === url && now() - lastOpen.t < 800) return { action: "deny" };
+        if (wheel) lastOpen = { u: url, t: now() };
+        sendUi(wc, "newtab", url, disposition === "foreground-tab" && !wheel);
         return { action: "deny" };
       }
       // altrimenti: nella stessa scheda, solo se l'ho chiesto io con un clic e resta nello stesso sito
@@ -149,7 +152,27 @@ function setupGuest(wc) {
     if (isMain && isAd(hostOf(url))) { e.preventDefault(); tell("pubblicità", url, wc); }
   });
 
-  const inject = () => { wc.executeJavaScript(blockerJs).catch(() => {}); };
+  // messaggi del blocker per i tasti del mouse: ognuno porta un codice segreto di questa pagina, così un sito non può fingerli
+  const tok = require("crypto").randomBytes(8).toString("hex");
+  let lastOpen = { u: "", t: 0 }, lastMid = -1e9, burst = [];
+  wc.on("console-message", (...a) => {
+    const msg = typeof a[2] === "string" ? a[2] : (a[0] && a[0].message) || "";
+    if (msg.slice(0, 6) !== "__bn__") return;
+    const m = /^__bn__(open|mid|nav)__([0-9a-f]{16})__([\s\S]*)$/.exec(msg);
+    if (!m || m[2] !== tok) return;
+    if (m[1] === "mid") { lastMid = now(); }
+    else if (m[1] === "nav") { sendUi(wc, "navstep", m[3] === "1" ? 1 : -1); }
+    else {
+      const u = m[3];
+      burst = burst.filter(t => now() - t < 5000);
+      if (/^https?:/i.test(u) && !isAd(hostOf(u)) && burst.length < 6 && !(lastOpen.u === u && now() - lastOpen.t < 800)) {
+        burst.push(now()); lastOpen = { u, t: now() }; sendUi(wc, "newtab", u, false);
+      }
+    }
+  });
+
+  const blockerForPage = blockerJs.replace(/__BNTOK__/g, tok);
+  const inject = () => { wc.executeJavaScript(blockerForPage).catch(() => {}); };
   wc.on("dom-ready", inject);
   wc.on("did-frame-finish-load", inject);
 
@@ -195,6 +218,13 @@ app.whenReady().then(() => {
   const guestSes = session.fromPartition("persist:browserino");
   setupSession(guestSes);
   videos.init({ guestSes, getWin: () => aw(), isAd });
+  // cattura passiva dei BaseUrl dei video (log su file, un indirizzo per riga)
+  const bu = require("./baseurl").init({ ses: guestSes, getCfg: () => cfg, setCfg: p => { cfg = Object.assign(cfg, p); saveCfg(cfg); }, getWin: () => aw(),
+    defaultFile: path.join(app.getPath("documents"), "Browserino", "baseurl_log.txt") });
+  // cattura dei file bulk (archivi, media, documenti): file di log e configurazione propri
+  require("./bulkurl").init({ ses: guestSes, tap: bu.tap, getCfg: () => cfg, setCfg: p => { cfg = Object.assign(cfg, p); saveCfg(cfg); }, getWin: () => aw(),
+    defaultFile: path.join(app.getPath("documents"), "Browserino", "bulk_urls_log.txt"),
+    confFile: path.join(app.getPath("documents"), "Browserino", "bulk_config.json") });
   const twDbg = m => { try { console.log(m); } catch (_) {} };
   twitch.set(guestSes, app.getPath("userData"), cfg.twitchAdblock !== false, twDbg);
   ipcMain.handle("thumb:make", async (_e, url) => { try { return { ok: true, data: await thumbs.make(url, guestSes) }; } catch (e) { return { ok: false, err: (e && e.message) || String(e) }; } });
@@ -228,6 +258,11 @@ app.whenReady().then(() => {
     const w = new BrowserWindow(o);
     wins.add(w);
     w.on("closed", () => { wins.delete(w); if (w === win) win = activeWin(); });
+    // Windows: il tasto laterale del mouse arriva come comando della finestra
+    w.on("app-command", (_e, cmd) => {
+      if (cmd === "browser-backward") w.webContents.send("navstep", -1);
+      else if (cmd === "browser-forward") w.webContents.send("navstep", 1);
+    });
     w.loadFile(path.join(__dirname, "ui", "index.html"), url ? { query: { url } } : {});
     // clic destro sulla barra indirizzi e sugli altri campi dell'interfaccia
     w.webContents.on("context-menu", (_e, p) => {

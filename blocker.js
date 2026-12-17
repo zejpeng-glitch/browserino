@@ -79,4 +79,25 @@
       else if (e.key === "f" || e.key === "F") { document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen(); }
     }, 0);
   }, false);
+
+  // 4) tasti del mouse: rotella su un link = nuova scheda in secondo piano; tasti laterali = indietro / avanti
+  if (window.__bnMouse) return; window.__bnMouse = true;
+  var T = "__BNTOK__", say = console.log.bind(console);
+  function linkOf(t) { var a = t && t.closest ? t.closest("a[href]") : null; return a && /^https?:/i.test(a.href) ? a.href : null; }
+  function nav(d) { say("__bn__nav__" + T + "__" + d); }
+  document.addEventListener("mousedown", function (e) {
+    if (!e.isTrusted) return;
+    if (e.button === 1) { say("__bn__mid__" + T + "__"); if (linkOf(e.target)) e.preventDefault(); } // niente scorrimento automatico sul link
+    if (e.button === 3 || e.button === 4) e.preventDefault();
+  }, true);
+  document.addEventListener("mouseup", function (e) {
+    if (!e.isTrusted) return;
+    if (e.button === 3) { e.preventDefault(); nav(-1); }
+    else if (e.button === 4) { e.preventDefault(); nav(1); }
+  }, true);
+  document.addEventListener("auxclick", function (e) {
+    if (!e.isTrusted) return;
+    if (e.button === 1) { var u = linkOf(e.target); if (u) { e.preventDefault(); e.stopPropagation(); say("__bn__open__" + T + "__" + u); } }
+    else if (e.button === 3 || e.button === 4) e.preventDefault();
+  }, true);
 })();

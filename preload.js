@@ -24,6 +24,20 @@ contextBridge.exposeInMainWorld("bn", {
   onFile: cb => ipcRenderer.on("files:dl", (_e, r) => cb(r)),
   // pulizia della sessione dei siti
   sessClear: o => ipcRenderer.invoke("sess:clear", o),
+  // cattura BaseUrl
+  buGet: () => ipcRenderer.invoke("bu:get"),
+  buSet: v => ipcRenderer.invoke("bu:set", v),
+  buFile: () => ipcRenderer.invoke("bu:file"),
+  buReveal: () => ipcRenderer.invoke("bu:reveal"),
+  bkGet: () => ipcRenderer.invoke("bk:get"),
+  bkSet: v => ipcRenderer.invoke("bk:set", v),
+  bkFile: () => ipcRenderer.invoke("bk:file"),
+  bkReveal: () => ipcRenderer.invoke("bk:reveal"),
+  bkApi: v => ipcRenderer.invoke("bk:api", v),
+  bkConf: () => ipcRenderer.invoke("bk:conf"),
+  bkReload: () => ipcRenderer.invoke("bk:reload"),
+  onBulkUrl: cb => ipcRenderer.on("bulkurl", (_e, d) => cb(d)),
+  onBaseUrl: cb => ipcRenderer.on("baseurl", (_e, d) => cb(d)),
   // stacca una scheda in una nuova finestra
   tabTear: (u, x, y) => ipcRenderer.invoke("tab:tear", u, x, y),
   // cronologia
@@ -42,6 +56,7 @@ contextBridge.exposeInMainWorld("bn", {
   twitchSet: on => ipcRenderer.invoke("twitch:set", on),
   onPasteGo: cb => ipcRenderer.on("pastego", (_e, t) => cb(t)),
   onNewTab: cb => ipcRenderer.on("newtab", (_e, url, fg) => cb(url, fg)),
+  onNavStep: cb => ipcRenderer.on("navstep", (_e, d) => cb(d)),
   onShortcut: cb => ipcRenderer.on("shortcut", (_e, c) => cb(c)),
   // registratore audio di sistema
   recStart: (sr, ch) => ipcRenderer.invoke("rec:start", sr, ch),

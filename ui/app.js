@@ -300,6 +300,55 @@ function sureBtnMenu() {
   var r = $("reload").getBoundingClientRect(); sessMenu(r.left, r.bottom + 4);
 }
 $("reload").addEventListener("contextmenu", function (e) { e.preventDefault(); var r = $("reload").getBoundingClientRect(); sessMenu(r.left, r.bottom + 4); });
+// cattura BaseUrl: clic = acceso/spento, clic destro = scegli file / mostra file
+var buSt = { on: false, file: "", count: 0 };
+function drawBu() {
+  var b = $("bu"); b.classList.toggle("on", !!buSt.on);
+  $("bun").textContent = buSt.on || buSt.count ? String(buSt.count) : "";
+  b.title = (buSt.on ? "Cattura BaseUrl: ACCESA" : "Cattura BaseUrl: spenta") + " (" + buSt.count + " salvati)\nFile: " + buSt.file + "\nClic: acceso/spento. Clic destro: file di log";
+}
+window.bn.buGet().then(function (s) { buSt = s; drawBu(); });
+$("bu").onclick = function () { window.bn.buSet(!buSt.on).then(function (s) { buSt = s; drawBu(); toast(s.on ? "Cattura BaseUrl accesa, lista riletta: " + s.count + " righe. File: " + s.file : "Cattura BaseUrl spenta (" + s.count + " righe nel file)", s.on ? 4000 : 2200); }); };
+$("bu").addEventListener("contextmenu", function (e) {
+  e.preventDefault(); var r = $("bu").getBoundingClientRect();
+  showMenu(r.left, r.bottom + 4, [
+    [buSt.on ? "Spegni la cattura" : "Accendi la cattura", function () { $("bu").onclick(); }],
+    ["Scegli il file di log…", function () { window.bn.buFile().then(function (s) { buSt = s; drawBu(); toast("File di log: " + s.file + " (" + s.count + " già dentro)", 4500); }); }],
+    ["Mostra il file nella cartella", function () { window.bn.buReveal(); }]
+  ]);
+});
+window.bn.onBaseUrl(function (d) {
+  if (d.error) { toast("BaseUrl: non riesco a scrivere il file (" + d.error + ")", 6000); return; }
+  buSt.count = d.n; buSt.file = d.file; drawBu();
+  toast("🔗 BaseUrl #" + d.n + " salvato: " + d.url.replace(/^https?:\/\//, ""), 3500);
+});
+// cattura file bulk: clic = acceso/spento, clic destro = file di log, configurazione
+var bkSt = { on: false, file: "", count: 0, apiOn: true, apiFile: "", apiCount: 0 };
+function drawBk() {
+  var b = $("bk"); b.classList.toggle("on", !!bkSt.on);
+  $("bkn").textContent = bkSt.on || bkSt.count ? String(bkSt.count) : "";
+  b.title = (bkSt.on ? "Cattura file bulk: ACCESA" : "Cattura file bulk: spenta") + " (" + bkSt.count + " salvati)\nFile: " + bkSt.file + "\nEndpoint API di download: " + (bkSt.apiOn ? "ACCESO" : "spento") + " (stesso file)\nConfigurazione: " + (bkSt.confFile || "") + "\nClic: acceso/spento. Clic destro: file di log e configurazione";
+}
+window.bn.bkGet().then(function (s) { bkSt = s; drawBk(); });
+$("bk").onclick = function () { window.bn.bkSet(!bkSt.on).then(function (s) { bkSt = s; drawBk(); toast(s.on ? "Cattura file bulk accesa, lista riletta: " + s.count + " righe. File: " + s.file : "Cattura file bulk spenta (" + s.count + " righe nel file)", s.on ? 4000 : 2200); }); };
+$("bk").addEventListener("contextmenu", function (e) {
+  e.preventDefault(); var r = $("bk").getBoundingClientRect();
+  showMenu(r.left, r.bottom + 4, [
+    [bkSt.on ? "Spegni la cattura dei file" : "Accendi la cattura dei file", function () { $("bk").onclick(); }],
+    [bkSt.apiOn ? "Spegni la cattura degli endpoint API di download" : "Accendi la cattura degli endpoint API di download", function () { window.bn.bkApi(!bkSt.apiOn).then(function (s) { bkSt = s; drawBk(); toast(s.apiOn ? "Endpoint API di download: acceso (stesso file: " + s.file + ")" : "Endpoint API di download: spento", 4000); }); }],
+    ["Scegli il file di log…", function () { window.bn.bkFile().then(function (s) { bkSt = s; drawBk(); toast("File di log: " + s.file + " (" + s.count + " già dentro)", 4500); }); }],
+    ["Mostra il file nella cartella", function () { window.bn.bkReveal(); }],
+    ["Modifica estensioni e filtri (apre il file di configurazione)", function () { window.bn.bkConf().then(function (r) { if (r && r.error) toast("Non riesco ad aprire la configurazione: " + r.error, 5000); else toast("Salva il file e le modifiche valgono entro pochi secondi", 4500); }); }],
+    ["Ricarica la configurazione ora", function () { window.bn.bkReload().then(function (r) { toast(r && r.error ? "Configurazione non valida, uso la precedente: " + r.error : "Configurazione ricaricata", r && r.error ? 6000 : 2200); }); }]
+  ]);
+});
+window.bn.onBulkUrl(function (d) {
+  var api = d.kind === "api";
+  if (d.error) { toast((api ? "Endpoint API: non riesco a scrivere il file (" : "File bulk: non riesco a scrivere il file (") + d.error + ")", 6000); return; }
+  bkSt.count = d.n; bkSt.file = d.file;
+  drawBk();
+  toast((api ? "🧩 API #" : "📦 File #") + d.n + " salvato: " + d.url.replace(/^https?:\/\//, ""), 3500);
+});
 $("homeBtn").onclick = showHome;
 addr.onkeydown = function (e) { if (e.key === "Enter") go(addr.value); };
 $("fav").onclick = function () {
@@ -429,6 +478,12 @@ function drawJump() { $("jump").classList.toggle("on", !!cfg.blockJump); }
 window.bn.onBlocked(function (d) {
   $("shield").textContent = "🛡 " + d.n;
   if (d.kind !== "pubblicità") toast("Bloccato: " + d.kind);
+});
+var lastNavStep = 0;
+window.bn.onNavStep(function (d) {
+  var n = Date.now(); if (n - lastNavStep < 450) return; lastNavStep = n; // il tasto può arrivare da due strade: conta una volta sola
+  if (!cur || cur.home) return;
+  try { if (d < 0) { if (view.canGoBack()) view.goBack(); } else if (view.canGoForward()) view.goForward(); } catch (e) {}
 });
 window.bn.onNewTab(function (url, fg) { newTab(url, !!fg); if (!fg) toast("Aperto in una nuova scheda"); });
 
